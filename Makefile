@@ -33,7 +33,13 @@ P2_TESTS  = case1 case4 case4_odd
 
 TESTS     = $(P1_TESTS) $(P2_TESTS)
 
-.PHONY: all compile test test_part1 test_part2 sim sim_bug sim_sva_bug $(TESTS) $(addprefix verdi_,$(TESTS)) clean
+# Waveform review: both DUTs with their injected bugs on, in one short run
+P3_TOP    = tb_wave_review
+P3_SIMV   = simv_review
+P3_SRCS   = $(FIFO_RTL) rtl/even_odd_interleaver_top.sv tb/DPI_based/model.cpp tb/DPI_based/checker.sv \
+            tb/SV_based/fifo_if.sv tb/SVA/even_odd_sva_if.sv tb/tb_wave_review.sv
+
+.PHONY: all compile test test_part1 test_part2 sim sim_bug sim_sva_bug wave_review verdi_wave_review $(TESTS) $(addprefix verdi_,$(TESTS)) clean
 
 # Each testbench writes a fixed waveform name.
 .NOTPARALLEL:
@@ -87,11 +93,23 @@ sim_sva_bug: $(P2_SIMV)
 	    mv -f $(P2_FSDB) $${t}_sva_bug.fsdb; \
 	done
 
+# Waveform review run: checker mismatches and the A7 failure are expected.
+# Keeps wave_review.log and wave_review.fsdb.
+$(P3_SIMV): $(P3_SRCS) $(P1_INCS)
+	$(VCS) $(VCS_FLAGS) -assert enable_diag +incdir+tb/SV_based -Mdir=csrc_review $(P3_SRCS) -top $(P3_TOP) -o $@
+
+wave_review: $(P3_SIMV)
+	./$(P3_SIMV) | tee wave_review.log
+
+verdi_wave_review:
+	verdi -dbdir $(P3_SIMV).daidir -ssf wave_review.fsdb -nologo &
+
 # Open waveforms in Verdi.
 $(addprefix verdi_,$(TESTS)):
 	verdi -dbdir $(SIMV).daidir -ssf $(@:verdi_%=%).fsdb -nologo &
 
 clean:
 	rm -rf $(P1_SIMV) $(P1_SIMV).daidir $(P2_SIMV) $(P2_SIMV).daidir \
+	       $(P3_SIMV) $(P3_SIMV).daidir csrc_review \
 	       csrc csrc_part1 csrc_part2 ucli.key vc_hdrs.h DVEfiles \
 	       *.log *.fsdb *.vpd novas.conf novas.rc verdiLog
